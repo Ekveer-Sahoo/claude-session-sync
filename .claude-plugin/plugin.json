@@ -1,0 +1,9 @@
+{
+  "name": "session-sync",
+  "version": "0.1.0",
+  "description": "One button to copy every Claude Code session on this Mac into every signed-in Claude account, then restart Claude",
+  "author": { "name": "Ekveer-Sahoo" },
+  "repository": "https://github.com/Ekveer-Sahoo/claude-session-sync",
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

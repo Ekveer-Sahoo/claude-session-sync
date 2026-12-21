@@ -1,0 +1,13 @@
+{
+  "name": "session-sync",
+  "description": "Claude Session Sync: see every Claude Code session on your Mac, whichever Claude account you're signed in to.",
+  "owner": {
+    "name": "Ekveer-Sahoo"
+  },
+  "plugins": [
+    {
+      "name": "session-sync",
+      "source": "./"
+    }
+  ]
+}
