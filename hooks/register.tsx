@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { SyncStatus } from '../types'
 
 const status = atom({ plugin: 'session-sync', key: 'status' } as const, null, {
-  shape: 'status-1',
+  shape: 'status-2',
 })
 
 async function scriptPath($: EngineInterface): Promise<string> {
@@ -14,8 +14,8 @@ async function scriptPath($: EngineInterface): Promise<string> {
 
 async function refresh($: EngineInterface): Promise<void> {
   const r = await $.process.run([await scriptPath($), 'status'])
-  const [accounts = 0, missing = 0, total = 0] = String(r.stdout).trim().split(' ').map(Number)
-  const next: SyncStatus = { accounts, missing, total, isSyncing: false }
+  const [accounts = 0, missing = 0, total = 0, sections = 0] = String(r.stdout).trim().split(' ').map(Number)
+  const next: SyncStatus = { accounts, missing, total, sections, isSyncing: false }
   await update($, status, () => next)
 }
 
@@ -30,7 +30,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'sync-sessions',
-      description: 'Copy every Claude Code session into every account on this Mac, then restart Claude',
+      description: 'Copy every Claude Code session and sidebar section into every account on this Mac, then restart Claude',
     })
     await refresh($)
     return next(e)
@@ -48,7 +48,9 @@ export const register: Register = on => {
       ? 'Syncing, Claude will restart…'
       : s.missing > 0
         ? `${s.total} sessions, ${s.missing} missing across ${s.accounts} accounts`
-        : `All ${s.total} sessions in sync across ${s.accounts} accounts`
+        : s.sections > 0
+          ? `${s.total} sessions, sidebar sections differ across ${s.accounts} accounts`
+          : `All ${s.total} sessions and their sections in sync across ${s.accounts} accounts`
     return (
       <Box gap="sm">
         <Text dimColor>{label}</Text>

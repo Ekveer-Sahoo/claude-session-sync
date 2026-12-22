@@ -1,13 +1,42 @@
 #!/bin/bash
 # session-sync: makes every account/org folder under claude-code-sessions hold
-# every session. Never deletes; where two copies differ the newer one wins.
-#   sync.sh status   -> prints "accounts missing total"
+# every session, and every account's sidebar show the same sections. Never deletes
+# a session; where two copies differ the newer one wins.
+#   sync.sh status   -> prints "accounts missing total sections", the last being
+#                       how many accounts have sections that are out of date
 #   sync.sh restart  -> detaches: quits Claude, backs up, syncs, reopens Claude
 set -u
-ROOT="$HOME/Library/Application Support/Claude/claude-code-sessions"
-LOG="$HOME/.claude/session-sync/last-run.log"
+umask 077 # the backups hold the app's config, which can hold keys
+APP="$HOME/Library/Application Support/Claude"
+ROOT="$APP/claude-code-sessions"
+CONFIG="$APP/claude_desktop_config.json"
+STATE="$HOME/.claude/session-sync"
+BASE="$STATE/sections.json"
+LOG="$STATE/last-run.log"
+SECTIONS_JS="$(cd "$(dirname "$0")" && pwd)/sections.js"
 
 dirs() { find "$ROOT" -mindepth 2 -maxdepth 2 -type d 2>/dev/null; }
+
+sections() { # <status | merge out-config out-base>
+  local scopes=() d
+  while IFS= read -r d; do scopes+=("${d#"$ROOT"/}"); done < <(dirs)
+  [ -f "$CONFIG" ] && [ ${#scopes[@]} -gt 0 ] || { echo 0; return; }
+  osascript -l JavaScript "$SECTIONS_JS" "$CONFIG" "$APP/config.json" "$BASE" "$@" "${scopes[@]}"
+}
+
+# Only while Claude is closed: a running app writes its own copy back
+sync_sections() {
+  local config base changed
+  config=$(mktemp "$APP/.session-sync.XXXXXX") && base=$(mktemp "$STATE/.sections.XXXXXX") || return 1
+  if changed=$(sections merge "$config" "$base"); then
+    if [ "$changed" -gt 0 ] && [ -s "$config" ]; then mv "$config" "$CONFIG" || changed=failed; fi
+    if [ "$changed" != failed ] && [ -s "$base" ]; then mv "$base" "$BASE"; fi
+    echo "$(date) updated sections in $changed accounts" >> "$LOG"
+  else
+    echo "$(date) sections not synced; the app's config was left as it was" >> "$LOG"
+  fi
+  rm -f "$config" "$base"
+}
 
 status() {
   local n=0 missing=0 all
@@ -18,14 +47,19 @@ status() {
     have=$(ls "$d" | grep -c '^local_.*\.json$')
     missing=$((missing + total - have))
   done < <(dirs)
-  echo "$n $missing $total"
+  echo "$n $missing $total $(sections status 2>/dev/null || echo 0)"
 }
 
 sync_now() {
-  mkdir -p "$HOME/.claude/session-sync/backups"
+  mkdir -p "$STATE/backups"
   local ts; ts=$(date +%Y%m%d-%H%M%S)
-  tar -czf "$HOME/.claude/session-sync/backups/claude-code-sessions-$ts.tgz" -C "$(dirname "$ROOT")" "$(basename "$ROOT")"
-  ls -t "$HOME"/.claude/session-sync/backups/*.tgz | tail -n +6 | xargs rm -f 2>/dev/null
+  local keep=(claude-code-sessions)
+  [ -f "$CONFIG" ] && keep+=(claude_desktop_config.json)
+  if ! tar -czf "$STATE/backups/claude-code-sessions-$ts.tgz" -C "$APP" "${keep[@]}"; then
+    echo "$(date) backup failed; nothing synced" >> "$LOG"
+    return 1
+  fi
+  ls -t "$STATE"/backups/*.tgz | tail -n +6 | while IFS= read -r old; do rm -f "$old"; done
   local copied=0
   while IFS= read -r src; do
     while IFS= read -r dst; do
@@ -38,6 +72,11 @@ sync_now() {
     done < <(dirs)
   done < <(dirs)
   echo "$(date) copied $copied session files; backup $ts" >> "$LOG"
+  if app_running; then
+    echo "$(date) Claude is open; sections not synced" >> "$LOG"
+  else
+    sync_sections
+  fi
 }
 
 app_running() {
@@ -48,7 +87,7 @@ restart_job() {
   sleep 2
   osascript -e 'tell application id "com.anthropic.claudefordesktop" to quit' >/dev/null 2>&1
   for i in $(seq 1 60); do app_running || break; sleep 0.5; done
-  if app_running; then echo "$(date) Claude did not quit; synced anyway" >> "$LOG"; fi
+  if app_running; then echo "$(date) Claude did not quit; copying sessions only" >> "$LOG"; fi
   sleep 1
   sync_now
   open -b com.anthropic.claudefordesktop

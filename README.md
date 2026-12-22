@@ -4,7 +4,7 @@
 
 # Claude Session Sync
 
-Sign in to Claude with a different account and your Claude Code sessions disappear from the sidebar. They're still on your Mac, but the desktop app keeps a separate session list for each account and each organization. Claude Session Sync puts one button above the prompt box. Press it, and every session on this Mac is copied into every account's list. Claude quits and reopens on its own, and the chats are there.
+Sign in to Claude with a different account and your Claude Code sessions disappear from the sidebar. They're still on your Mac, but the desktop app keeps a separate session list for each account and each organization. Claude Session Sync puts one button above the prompt box. Press it, and every session on this Mac is copied into every account's list, along with your sidebar sections and the chats filed in them. Claude quits and reopens on its own, and the chats are there.
 
 It never deletes a session, and it backs up the whole session folder before every sync.
 
@@ -34,6 +34,8 @@ Sessions that were already open load the plugin after `/reload-plugins`. New ses
 
 The desktop app stores each Code session as a small JSON file, in one folder per account and organization under `~/Library/Application Support/Claude/claude-code-sessions`. The chats themselves, the transcripts in `~/.claude/projects`, are already shared by every account. Only the lists are separate, so a session you started under one account is missing from the sidebar of the others.
 
+Sidebar sections are also kept per account, in the app's `claude_desktop_config.json`. The plugin merges them, so every account shows the same sections, in the same order, with the same chats inside.
+
 The session files carry no account ID, so they can be copied between folders as they are. The plugin makes every folder hold every session, then restarts the app so it reads the lists again.
 
 ## Two ways to start
@@ -46,7 +48,7 @@ Press `Sync & restart` above the prompt box.
   <img src="docs/images/button.png" alt="The Sync and restart button above the Claude prompt box, with a count of the sessions missing across accounts beside it" width="100%">
 </p>
 
-Beside the button, a line says how many sessions this Mac has and how many are missing across how many accounts. When nothing is missing, it says everything is in sync.
+Beside the button, a line says how many sessions this Mac has and how many are missing across how many accounts. When only the sections differ, it says that. When nothing is missing, it says everything is in sync.
 
 ### 2. Run the command
 
@@ -60,11 +62,18 @@ It does the same as the button.
 
 1. Claude shows a short notice and quits. This ends any turn that is running, so wait for Claude to finish first.
 2. The plugin waits until the app has closed, so nothing writes to the session lists while they're copied.
-3. It saves a backup of the whole session folder.
+3. It saves a backup of the whole session folder and the app's config file.
 4. It copies every session into every account and organization folder. A session that exists in two folders with different contents keeps the newer copy.
-5. It reopens Claude. Sign in to any account and its sidebar lists every session.
+5. It merges the sidebar sections of every account.
+6. It reopens Claude. Sign in to any account and its sidebar lists every session, in the same sections.
 
 The copying runs on its own, in the background, so quitting Claude doesn't stop it.
+
+## How sections are merged
+
+- Sections with the same name in two accounts become one.
+- After the first sync, changes carry over from any account: a new, renamed or deleted section, or a chat moved to another one. Deleting a section never deletes its chats.
+- If two accounts changed the same thing, the account you're signed in to wins.
 
 ## Requirements
 
@@ -79,10 +88,13 @@ Before every sync the plugin saves `claude-code-sessions-<date>-<time>.tgz` to `
 ```
 cd ~/Library/Application\ Support/Claude
 mv claude-code-sessions claude-code-sessions.after-sync
+cp -p claude_desktop_config.json claude_desktop_config.after-sync.json
 tar -xzf ~/.claude/session-sync/backups/claude-code-sessions-<date>-<time>.tgz
 ```
 
-Then open Claude. Delete `claude-code-sessions.after-sync` once you're happy.
+Then open Claude. This also puts back the app's config file as it was at that time, including its MCP servers and preferences. Delete the two `after-sync` copies once you're happy.
+
+Backups can hold keys from the app's config, so only your user can read them. Don't share them.
 
 ## When something goes wrong
 
@@ -92,7 +104,7 @@ Then open Claude. Delete `claude-code-sessions.after-sync` once you're happy.
 
 ## Under the hood
 
-`scripts/sync.sh` does the work. `sync.sh status` counts the account folders, the sessions and the missing copies, and the button reads that. `sync.sh restart` starts a detached job that quits the app by its bundle id (`com.anthropic.claudefordesktop`), waits up to thirty seconds for it to close, backs up, copies with `cp -p`, and reopens the app with `open -b`. `hooks/register.tsx` draws the button and registers `/sync-sessions`. Only files named `local_*.json` are copied. Apart from them, the plugin writes only its backups and log, under `~/.claude/session-sync`.
+`scripts/sync.sh` does the work. `scripts/sections.js` merges the sections, using the JavaScript built into macOS, and only while Claude is closed. It keeps the last merged layout in `~/.claude/session-sync/sections.json` to tell a deleted section from one an account never had. `sync.sh status` counts the account folders, the sessions, the missing copies and the accounts with outdated sections, and the button reads that. `sync.sh restart` starts a detached job that quits the app by its bundle id (`com.anthropic.claudefordesktop`), waits up to thirty seconds for it to close, backs up, copies with `cp -p`, and reopens the app with `open -b`. `hooks/register.tsx` draws the button and registers `/sync-sessions`. Only files named `local_*.json` are copied. Apart from them, the plugin writes only the section entries in `claude_desktop_config.json`, and its backups, log and saved layout under `~/.claude/session-sync`.
 
 ## License
 
