@@ -71,9 +71,11 @@ The copying runs on its own, in the background, so quitting Claude doesn't stop 
 
 ## How sections are merged
 
-- Sections with the same name in two accounts become one.
-- After the first sync, changes carry over from any account: a new, renamed or deleted section, or a chat moved to another one. Deleting a section never deletes its chats.
-- If two accounts changed the same thing, the account you're signed in to wins.
+- Every account ends up with every section, and every chat filed where it was. Sections with the same name in two accounts become one.
+- If a chat is filed differently in two accounts, the account you're signed in to wins.
+- The plugin fills in the missing sections after Claude reopens, when you open a Code session. Other accounts get theirs the first time you open a Code session while signed in to them.
+- Syncing only adds. A section you delete or rename comes back under its old name if another account still has it, so change it in each account before you sync again.
+- Pinned chats stay pinned instead of moving into a section. Archived chats stay where they are.
 
 ## Requirements
 
@@ -104,7 +106,7 @@ Backups can hold keys from the app's config, so only your user can read them. Do
 
 ## Under the hood
 
-`scripts/sync.sh` does the work. `scripts/sections.js` merges the sections, using the JavaScript built into macOS, and only while Claude is closed. It keeps the last merged layout in `~/.claude/session-sync/sections.json` to tell a deleted section from one an account never had. `sync.sh status` counts the account folders, the sessions, the missing copies and the accounts with outdated sections, and the button reads that. `sync.sh restart` starts a detached job that quits the app by its bundle id (`com.anthropic.claudefordesktop`), waits up to thirty seconds for it to close, backs up, copies with `cp -p`, and reopens the app with `open -b`. `hooks/register.tsx` draws the button and registers `/sync-sessions`. Only files named `local_*.json` are copied. Apart from them, the plugin writes only the section entries in `claude_desktop_config.json`, and its backups, log and saved layout under `~/.claude/session-sync`.
+`scripts/sync.sh` does the work. `scripts/sections.js` merges the sections, using the JavaScript built into macOS, and only while Claude is closed. The app keeps its own copy of an account's sections and can ignore the config file, so the merge also leaves a to-do list in `~/.claude/session-sync/sections.json`. After the restart, `hooks/register.tsx` works through it with the app's own sidebar tools. `sync.sh status` counts the account folders, the sessions, the missing copies and the accounts with outdated sections, and the button reads that. `sync.sh restart` starts a detached job that quits the app by its bundle id (`com.anthropic.claudefordesktop`), waits up to thirty seconds for it to close, backs up, copies with `cp -p`, and reopens the app with `open -b`. `hooks/register.tsx` draws the button and registers `/sync-sessions`. Only files named `local_*.json` are copied. Apart from them, the plugin writes only the section entries in `claude_desktop_config.json`, and its backups, log and saved layout under `~/.claude/session-sync`.
 
 ## License
 

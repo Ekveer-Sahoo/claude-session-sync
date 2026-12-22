@@ -4,6 +4,8 @@
 # a session; where two copies differ the newer one wins.
 #   sync.sh status   -> prints "accounts missing total sections", the last being
 #                       how many accounts have sections that are out of date
+#   sync.sh pending  -> what the signed-in account's sidebar still needs, as JSON
+#   sync.sh done <scope> -> ticks that account off
 #   sync.sh restart  -> detaches: quits Claude, backs up, syncs, reopens Claude
 set -u
 umask 077 # the backups hold the app's config, which can hold keys
@@ -11,31 +13,40 @@ APP="$HOME/Library/Application Support/Claude"
 ROOT="$APP/claude-code-sessions"
 CONFIG="$APP/claude_desktop_config.json"
 STATE="$HOME/.claude/session-sync"
-BASE="$STATE/sections.json"
+PLAN="$STATE/sections.json"
 LOG="$STATE/last-run.log"
 SECTIONS_JS="$(cd "$(dirname "$0")" && pwd)/sections.js"
 
 dirs() { find "$ROOT" -mindepth 2 -maxdepth 2 -type d 2>/dev/null; }
 
-sections() { # <status | merge out-config out-base>
+sections() { # <status | merge out-config out-plan>
   local scopes=() d
   while IFS= read -r d; do scopes+=("${d#"$ROOT"/}"); done < <(dirs)
   [ -f "$CONFIG" ] && [ ${#scopes[@]} -gt 0 ] || { echo 0; return; }
-  osascript -l JavaScript "$SECTIONS_JS" "$CONFIG" "$APP/config.json" "$BASE" "$@" "${scopes[@]}"
+  osascript -l JavaScript "$SECTIONS_JS" "$APP" "$PLAN" "$@" "${scopes[@]}"
 }
 
 # Only while Claude is closed: a running app writes its own copy back
 sync_sections() {
-  local config base changed
-  config=$(mktemp "$APP/.session-sync.XXXXXX") && base=$(mktemp "$STATE/.sections.XXXXXX") || return 1
-  if changed=$(sections merge "$config" "$base"); then
+  local config plan changed
+  config=$(mktemp "$APP/.session-sync.XXXXXX") && plan=$(mktemp "$STATE/.sections.XXXXXX") || return 1
+  if changed=$(sections merge "$config" "$plan"); then
     if [ "$changed" -gt 0 ] && [ -s "$config" ]; then mv "$config" "$CONFIG" || changed=failed; fi
-    if [ "$changed" != failed ] && [ -s "$base" ]; then mv "$base" "$BASE"; fi
+    if [ "$changed" != failed ] && [ -s "$plan" ]; then mv "$plan" "$PLAN"; fi
     echo "$(date) updated sections in $changed accounts" >> "$LOG"
   else
     echo "$(date) sections not synced; the app's config was left as it was" >> "$LOG"
   fi
-  rm -f "$config" "$base"
+  rm -f "$config" "$plan"
+}
+
+pending() { osascript -l JavaScript "$SECTIONS_JS" "$APP" "$PLAN" pending; }
+
+mark_done() { # <scope>
+  local plan; plan=$(mktemp "$STATE/.sections.XXXXXX") || return 1
+  osascript -l JavaScript "$SECTIONS_JS" "$APP" "$PLAN" done "$plan" "$1" >/dev/null && [ -s "$plan" ] && mv "$plan" "$PLAN" &&
+    echo "$(date) sidebar sections in place for ${1%%-*}" >> "$LOG"
+  rm -f "$plan"
 }
 
 status() {
@@ -96,6 +107,8 @@ restart_job() {
 case "${1:-}" in
   status) status ;;
   sync) sync_now ;;
+  pending) pending ;;
+  done) mark_done "$2" ;;
   restart)
     mkdir -p "$(dirname "$LOG")"
     # New session + background so quitting Claude does not kill this job
